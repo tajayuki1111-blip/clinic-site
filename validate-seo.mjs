@@ -54,6 +54,7 @@ function recordUnique(map, value, relative, label) {
 }
 
 const files = await walk(root);
+const shippedFiles = new Set(files.map((file) => path.relative(root, file).replaceAll("\\", "/")));
 const htmlFiles = files.filter(
   (file) => file.endsWith(".html") && path.basename(file) !== verificationFile
 );
@@ -104,9 +105,15 @@ for (const file of htmlFiles) {
     }
   }
 
+  const contentImages = new Set();
   for (const match of html.matchAll(/<img\b[^>]*>/gi)) {
     if (!/\balt=(["']).*?\1/i.test(match[0])) {
       errors.push(`${relative}: image is missing alt text`);
+    }
+    const src = attr(match[0], "src").replace(/^\//, "");
+    if (!relative.includes("/") && /^[\w.-]+\.webp$/i.test(src)) {
+      if (!shippedFiles.has(src)) errors.push(`${relative}: missing image ${src}`);
+      if (src !== "logo.webp") contentImages.add(`${siteUrl}/${src}`);
     }
   }
 
@@ -187,7 +194,7 @@ for (const file of htmlFiles) {
     recordUnique(descriptions, description, relative, "description");
   }
 
-  pageData.set(relative, { canonical, html, noindex });
+  pageData.set(relative, { canonical, contentImages, noindex });
 
   for (const match of html.matchAll(/<a\b[^>]*href=(["'])(.*?)\1/gi)) {
     const href = match[2].trim();
@@ -228,7 +235,9 @@ for (const file of htmlFiles) {
 const sitemap = await readFile(path.join(root, "sitemap.xml"), "utf8");
 const sitemapEntries = [...sitemap.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((match) => ({
   loc: match[1].match(/<loc>(.*?)<\/loc>/)?.[1] || "",
-  lastmod: match[1].match(/<lastmod>(.*?)<\/lastmod>/)?.[1] || ""
+  lastmod: match[1].match(/<lastmod>(.*?)<\/lastmod>/)?.[1] || "",
+  images: [...match[1].matchAll(/<image:image>\s*<image:loc>(.*?)<\/image:loc>\s*<\/image:image>/g)]
+    .map((image) => image[1])
 }));
 const sitemapUrls = new Set();
 for (const entry of sitemapEntries) {
@@ -261,6 +270,10 @@ for (const entry of sitemapEntries) {
     errors.push(`sitemap.xml: URL has no generated HTML (${entry.loc})`);
   } else if (targetPage.noindex || targetPage.canonical !== entry.loc) {
     errors.push(`sitemap.xml: URL is not indexable with a self canonical (${entry.loc})`);
+  } else if (entry.images.length !== targetPage.contentImages.size
+    || new Set(entry.images).size !== entry.images.length
+    || entry.images.some((image) => !targetPage.contentImages.has(image))) {
+    errors.push(`sitemap.xml: image list does not match ${entry.loc}`);
   }
 }
 for (const relative of indexablePages) {

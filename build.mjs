@@ -80,9 +80,9 @@ const publishFiles = [
 const stablePageDefinitions = [
   { path: "/", file: "index.html", fallbackLastmod: "2026-07-28", priority: "1.0" },
   { path: "/medical.html", file: "medical.html", fallbackLastmod: "2026-07-28", priority: "0.9" },
-  { path: "/varix.html", file: "varix.html", fallbackLastmod: "2026-07-28", priority: "0.9" },
+  { path: "/varix.html", file: "varix.html", fallbackLastmod: "2026-07-28", priority: "0.9", eagerImages: ["varix03.webp"] },
   { path: "/doctor.html", file: "doctor.html", fallbackLastmod: "2026-07-28", priority: "0.8" },
-  { path: "/gallery.html", file: "gallery.html", fallbackLastmod: "2026-07-28", priority: "0.6" },
+  { path: "/gallery.html", file: "gallery.html", fallbackLastmod: "2026-07-28", priority: "0.6", eagerImages: ["inside1.webp", "inside2.webp"] },
   { path: "/news.html", file: "news.html", fallbackLastmod: "2026-07-28", priority: "0.7" },
   { path: "/access.html", file: "access.html", fallbackLastmod: "2026-07-28", priority: "0.9" },
   { path: "/privacy.html", file: "privacy.html", fallbackLastmod: "2026-07-28", priority: "0.3" }
@@ -850,14 +850,17 @@ function sitemapXml(stablePages, news, recruits) {
     }))
   ];
 
+  const imageXml = (image) =>
+    `\n    <image:image><image:loc>${SITE_URL}/${escapeHtml(image)}</image:loc></image:image>`;
   const body = urls.map((item) => `  <url>
     <loc>${SITE_URL}${item.path}</loc>
     <lastmod>${item.lastmod}</lastmod>
-    <priority>${item.priority}</priority>
+    <priority>${item.priority}</priority>${(item.images || []).map(imageXml).join("")}
   </url>`).join("\n");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
 ${body}
 </urlset>
 `;
@@ -888,6 +891,24 @@ function useOptimizedLogo(html) {
     "$1$2/logo.webp$2"
   );
 }
+
+// Only include shipped content images from the static templates, never CMS
+// markup, social previews, or the shared logo. Loading hints are page-specific.
+const contentImages = new Set(publishFiles.filter((file) => file.endsWith(".webp") && file !== "logo.webp"));
+function preparePageImages(html, page) {
+  const images = new Set();
+  const result = html.replace(/<img\b[^>]*>/gi, (tag) => {
+    const image = tag.match(/\ssrc=["']\/?([^"']+)["']/i)?.[1];
+    if (!contentImages.has(image)) return tag;
+    images.add(image);
+    return page.eagerImages?.includes(image)
+      ? tag.replace(/(\sloading=["'])lazy(["'])/i, "$1eager$2")
+      : tag;
+  });
+  page.images = [...images];
+  return result;
+}
+
 await cp(path.join(ROOT, "favicon-64.png"), path.join(OUT, "favicon.png"));
 await writeFile(path.join(OUT, "logo.webp"), OPTIMIZED_LOGO);
 await writeFile(path.join(OUT, "style.css"), BUILT_STYLESHEET, "utf8");
@@ -899,6 +920,8 @@ for (const file of publishFiles.filter((file) => file.endsWith(".html"))) {
     html = html.replace("</main>", `</main>${clinicInfo}`);
   }
   html = useOptimizedLogo(html);
+  const page = stablePages.find((entry) => entry.file === file);
+  if (page) html = preparePageImages(html, page);
   await writeFile(destination, html, "utf8");
 }
 

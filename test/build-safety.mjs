@@ -113,6 +113,24 @@ if (!builtHome.includes('src="/logo.webp"')) {
   throw new Error("Generated pages do not use the optimized WebP logo.");
 }
 
+if (!sitemap.includes('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"')) {
+  throw new Error("Image sitemap namespace is missing.");
+}
+for (const [file, src, loading] of [
+  ["varix.html", "varix03.webp", "eager"],
+  ["gallery.html", "inside1.webp", "eager"],
+  ["gallery.html", "inside2.webp", "eager"],
+  ["gallery.html", "inside3.webp", "lazy"],
+  ["index.html", "inside1.webp", "lazy"],
+  ["access.html", "parking.webp", "lazy"]
+]) {
+  const html = await readFile(path.join(root, "_site", file), "utf8");
+  const tag = html.match(/<img\b[^>]*>/gi)?.find((img) => img.includes(`src="${src}"`));
+  if (!tag?.includes(`loading="${loading}"`)) {
+    throw new Error(`${file}: expected ${loading} loading for ${src}.`);
+  }
+}
+
 const logoPng = await readFile(path.join(root, "_site", "logo.png"));
 const logoWebp = await readFile(path.join(root, "_site", "logo.webp"));
 if (logoWebp.subarray(0, 4).toString("ascii") !== "RIFF" || logoWebp.subarray(8, 12).toString("ascii") !== "WEBP") {
