@@ -113,6 +113,27 @@ if (!builtHome.includes('src="/logo.webp"')) {
   throw new Error("Generated pages do not use the optimized WebP logo.");
 }
 
+// The clinic has one physical location. The data that search engines read
+// must agree with both maps patients see, including the shared footer.
+const builtAccess = await readFile(path.join(root, "_site", "access.html"), "utf8");
+const clinicPoints = new Set();
+for (const [file, html] of [["index.html", builtHome], ["access.html", builtAccess]]) {
+  const graph = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)?.[1] || "{}");
+  const clinic = graph["@graph"]?.find((node) => node["@id"] === "https://ynakai-clinic.com/#clinic");
+  const geo = clinic?.geo;
+  if (geo?.["@type"] !== "GeoCoordinates"
+      || !Number.isFinite(geo.latitude) || !Number.isFinite(geo.longitude)) {
+    throw new Error(`${file}: missing clinic coordinates.`);
+  }
+  const point = `${geo.latitude},${geo.longitude}`;
+  const maps = [...html.matchAll(/<iframe\b[^>]*\ssrc="https:\/\/www\.google\.com\/maps\?q=([^&"]+)/gi)];
+  if (!maps.length || maps.some((match) => match[1] !== point)) {
+    throw new Error(`${file}: the clinic coordinates do not match the embedded map.`);
+  }
+  clinicPoints.add(point);
+}
+if (clinicPoints.size !== 1) throw new Error("Home and access refer to different locations.");
+
 if (!sitemap.includes('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"')) {
   throw new Error("Image sitemap namespace is missing.");
 }
